@@ -102,6 +102,10 @@ button:disabled{opacity:.45;cursor:default}
 .alt,.ghost{background:transparent}
 .alt:hover,.ghost:hover:not(:disabled){background:rgba(255,255,255,.06)}
 :focus-visible{outline:2px solid var(--gilt);outline-offset:3px}
+.who{margin:0;color:var(--mute);font-size:.95rem}
+.balance{margin:2px 0 18px;font-family:var(--serif);font-size:1.6rem;font-variant-numeric:lining-nums}
+.note{margin:0 0 14px;color:var(--mute)}
+button.small{min-height:40px;padding:8px 14px;font-size:.95rem}
 .hidden{display:none!important}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
@@ -134,19 +138,23 @@ button:disabled{opacity:.45;cursor:default}
   <section class="seg" id="gate">
     <label for="name">Your name</label>
     <input type="text" id="name" placeholder="Name" maxlength="40" autocomplete="off">
-    <label class="check"><input type="checkbox" id="age"> I am at least 18 years old, I play of my own free will, and I agree that my name, budget and roll are recorded and sent to Miss Crimson.</label>
+    <label class="check"><input type="checkbox" id="age"> I am at least 18 years old, I play of my own free will, and I agree that my name, budget and roll are recorded and sent to Miss Crimson, and that my name and balance are saved in this browser.</label>
   </section>
 
   <section class="seg hidden" id="step1">
+    <p class="note hidden" id="topNote">Your budget is used up. Add a new budget to keep playing.</p>
     <label for="budget">Your budget</label>
     <input type="number" id="budget" min="1" step="1" inputmode="decimal" placeholder="e.g. 100">
     <button id="confirm">Confirm budget</button>
   </section>
 
   <section class="seg hidden" id="step2">
+    <p class="who" id="who"></p>
+    <p class="balance" id="balance"></p>
     <h2>What each roll costs</h2>
     <div class="ladder" id="table"></div>
     <button id="roll">Roll the dice</button>
+    <button class="ghost small" id="reset">Not you? Start over</button>
   </section>
 
   <section class="seg hidden" id="result">
@@ -161,7 +169,7 @@ button:disabled{opacity:.45;cursor:default}
       <a class="btn alt hidden" id="xlink" target="_blank" rel="noopener">Contact on X</a>
     </div>
     <a class="btn hidden" id="pay" target="_blank" rel="noopener">Send tribute</a>
-    <button class="ghost" id="again">New game</button>
+    <button class="ghost hidden" id="again">Add new budget</button>
   </section>
 </div>
 </main>
@@ -179,9 +187,11 @@ const FORM_URL = "https://formspree.io/f/mjyrvbgy";
 const $ = id => document.getElementById(id);
 const fmt = v => v.toLocaleString("en-US", { style: "currency", currency: CURRENCY });
 const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-let budget = 0, rolled = false;
+const KEY = "crimsonDice";
+let budget = 0, remaining = 0, rounds = 0, last = null, rolled = false;
 
-const tribute = n => Math.round(budget * n / 21 * 100) / 100;
+const r2 = v => Math.round(v * 100) / 100;
+const tribute = n => r2(budget * n / 21);   // fixed ladder based on the starting budget
 const roll = () => (crypto.getRandomValues(new Uint32Array(1))[0] % 6) + 1;
 const player = () => $("name").value.trim();
 
@@ -194,6 +204,20 @@ function renderFace(el, n) {
   el.setAttribute("aria-label", "Die showing " + n);
 }
 renderFace($("die"), 6);
+
+// Save and load the game in this browser
+function load() {
+  try {
+    const d = JSON.parse(localStorage.getItem(KEY));
+    if (d && d.name && d.start > 0 && isFinite(d.remaining)) return d;
+  } catch (e) {}
+  return null;
+}
+function save() {
+  try {
+    localStorage.setItem(KEY, JSON.stringify({ name: player(), start: budget, remaining: remaining, rounds: rounds, last: last }));
+  } catch (e) {}
+}
 
 // Log the roll to Formspree (fire and forget)
 function log(event, extra) {
@@ -222,56 +246,102 @@ function updateGate() {
 $("age").addEventListener("change", updateGate);
 $("name").addEventListener("input", updateGate);
 
-$("confirm").addEventListener("click", () => {
-  const v = parseFloat($("budget").value);
-  if (!(v > 0)) { $("budget").focus(); return; }
-  budget = Math.min(v, MAX_BUDGET);
-  $("budget").value = budget;
+function buildLadder() {
   let rows = "";
   for (let n = 1; n <= 6; n++) {
     rows += `<div class="rung" id="r${n}"><span class="mini" data-n="${n}"></span><span class="amt">${fmt(tribute(n))}</span></div>`;
   }
   $("table").innerHTML = rows;
   document.querySelectorAll(".mini[data-n]").forEach(m => renderFace(m, +m.dataset.n));
+}
+
+function updateStatus() {
+  $("who").textContent = "Playing as " + player();
+  $("balance").textContent = "Balance: " + fmt(remaining) + " of " + fmt(budget);
+}
+
+function startGame() {
+  $("gate").classList.add("hidden");
+  $("step1").classList.add("hidden");
+  buildLadder();
+  updateStatus();
   $("step2").classList.remove("hidden");
   $("result").classList.add("hidden");
   $("roll").disabled = false;
-  $("name").disabled = true;
-  $("age").disabled = true;
+  $("roll").textContent = "Roll the dice";
   rolled = false;
+}
+
+$("confirm").addEventListener("click", () => {
+  const v = parseFloat($("budget").value);
+  if (!(v > 0)) { $("budget").focus(); return; }
+  budget = Math.min(r2(v), MAX_BUDGET);
+  remaining = budget;
+  last = null;
+  $("budget").value = budget;
+  save();
+  startGame();
 });
 
 $("roll").addEventListener("click", () => {
-  if (rolled) return;
+  if (rolled || remaining <= 0) return;
   rolled = true;
   $("roll").disabled = true;
-  $("confirm").disabled = true;
   $("result").classList.remove("hidden");
   $("bonus").classList.add("hidden");
   $("pay").classList.add("hidden");
+  $("again").classList.add("hidden");
   $("amount").textContent = "";
   $("msg").textContent = "The dice are rolling …";
+  document.querySelectorAll(".rung.hit").forEach(r => r.classList.remove("hit"));
+
   const final = roll();
+  const t = Math.min(tribute(final), remaining);   // never more than what is left
+  remaining = r2(remaining - t);
+  rounds += 1;
+  last = { roll: final, tribute: t };
+  save();
   // Log immediately, before the result is shown
-  log("rolled", { roll: final, tribute: tribute(final) });
+  log("rolled", { roll: final, tribute: t, remaining: remaining, round: rounds });
 
   const die = $("die");
   die.classList.remove("land");
   void die.offsetWidth;
   die.classList.add("rolling");
 
-  if (reduceMotion) { setTimeout(() => show(final), 250); return; }
+  if (reduceMotion) { setTimeout(() => showResult(final, t), 250); return; }
   let i = 0;
-  const t = setInterval(() => {
+  const timer = setInterval(() => {
     renderFace(die, Math.floor(Math.random() * 6) + 1);
-    if (++i > 14) { clearInterval(t); show(final); }
+    if (++i > 14) { clearInterval(timer); showResult(final, t); }
   }, 70);
 });
 
-function show(n) {
+function showResult(n, t, instant) {
   const die = $("die");
   renderFace(die, n);
   die.classList.remove("rolling");
+  $("result").classList.remove("hidden");
+  const row = $("r" + n);
+  if (row) row.classList.add("hit");
+  updateStatus();
+  $("amount").textContent = fmt(t);
+  const capped = t < tribute(n);
+  $("msg").textContent = `You rolled a ${n}. Your tribute: ${fmt(t)}.` + (capped ? " That is the rest of your balance." : "");
+  if (PAY_URL) { $("pay").href = PAY_URL; $("pay").classList.remove("hidden"); }
+  if (n === 6) { $("bonus").classList.remove("hidden"); setupClaim(); } else { $("bonus").classList.add("hidden"); }
+
+  if (remaining > 0) {
+    $("roll").disabled = false;
+    $("roll").textContent = "Roll again";
+    $("again").classList.add("hidden");
+    rolled = false;
+  } else {
+    $("roll").disabled = true;
+    $("again").classList.remove("hidden");
+  }
+
+  if (instant) return;
   die.classList.add("land");
   die.addEventListener("animationend", () => die.classList.remove("land"), { once: true });
   const wrap = $("diewrap");
@@ -279,12 +349,6 @@ function show(n) {
   void wrap.offsetWidth;
   wrap.classList.add("burst");
   setTimeout(() => wrap.classList.remove("burst"), 1100);
-  $("r" + n).classList.add("hit");
-  const amt = tribute(n);
-  $("amount").textContent = fmt(amt);
-  $("msg").textContent = `You rolled a ${n}. Your tribute: ${fmt(amt)}.`;
-  if (PAY_URL) { $("pay").href = PAY_URL; $("pay").classList.remove("hidden"); }
-  if (n === 6) { $("bonus").classList.remove("hidden"); setupClaim(); }
 }
 
 function setupClaim() {
@@ -305,15 +369,36 @@ $("copyMsg").addEventListener("click", async () => {
   }
 });
 
+// Budget used up: add a new one
 $("again").addEventListener("click", () => {
   $("result").classList.add("hidden");
   $("step2").classList.add("hidden");
-  $("confirm").disabled = false;
-  $("name").disabled = false;
-  $("age").disabled = false;
+  $("budget").value = "";
+  $("topNote").classList.remove("hidden");
+  $("step1").classList.remove("hidden");
   renderFace($("die"), 6);
   $("budget").focus();
 });
+
+// Start over completely (new name, new budget)
+$("reset").addEventListener("click", () => {
+  if (!confirm("Start over with a new name and budget? Your current balance will be lost.")) return;
+  try { localStorage.removeItem(KEY); } catch (e) {}
+  location.reload();
+});
+
+// Welcome back: restore the saved game
+const saved = load();
+if (saved) {
+  $("name").value = saved.name;
+  $("age").checked = true;
+  budget = saved.start;
+  remaining = saved.remaining;
+  rounds = saved.rounds || 0;
+  last = saved.last || null;
+  startGame();
+  if (last) showResult(last.roll, last.tribute, true);
+}
 </script>
 </body>
 </html>
