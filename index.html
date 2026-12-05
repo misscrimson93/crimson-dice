@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Crimson Dice Game</title>
+<style>
+:root{--bg:#1a0509;--card:#2a0a10;--ink:#f6e9ea;--mute:#b99a9d;--red:#c8102e;--red2:#ff3b57;--line:#4a1520;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(circle at 50% -10%,#4a0b17,var(--bg) 60%);background-color:var(--bg);color:var(--ink);font-family:Georgia,"Times New Roman",serif;min-height:100vh}
+main{max-width:520px;margin:0 auto;padding:28px 18px 48px}
+h1{font-size:2rem;text-align:center;margin:0 0 4px;letter-spacing:.04em;color:var(--red2)}
+.sub{text-align:center;color:var(--mute);margin:0 0 24px;font-style:italic}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:16px}
+label{display:block;margin-bottom:8px;color:var(--mute)}
+input[type=number],input[type=text]{width:100%;padding:12px;font-size:1.2rem;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+button{font:inherit;cursor:pointer;border:0;border-radius:8px;padding:12px 18px;background:var(--red);color:#fff;font-size:1.05rem;width:100%;margin-top:12px}
+button:hover:not(:disabled){background:var(--red2)}
+button:disabled{opacity:.45;cursor:default}
+button.ghost{background:transparent;border:1px solid var(--line);color:var(--mute)}
+.check{display:flex;gap:10px;align-items:flex-start;color:var(--mute);margin:14px 0 0;font-size:.95rem}
+.check input{width:20px;height:20px;flex:none;margin-top:2px;accent-color:var(--red)}
+table{width:100%;border-collapse:collapse}
+td{padding:8px 4px;border-bottom:1px solid var(--line)}
+td:last-child{text-align:right;font-variant-numeric:tabular-nums}
+tr.hit td{color:var(--red2);font-weight:bold}
+.die{font-size:6rem;text-align:center;line-height:1;margin:6px 0}
+.amount{text-align:center;font-size:2rem;color:var(--red2);font-weight:bold}
+.msg{text-align:center;color:var(--mute);margin:4px 0 0}
+a.pay{display:block;text-align:center;margin-top:12px;padding:12px;border-radius:8px;background:var(--red);color:#fff;text-decoration:none}
+.hidden{display:none}
+</style>
+</head>
+<body>
+<main>
+<h1>The Crimson Dice Game</h1>
+<p class="sub">Your budget. Your dice. Your tribute.</p>
+
+<section class="card" id="gate">
+  <label for="name">Your name</label>
+  <input type="text" id="name" placeholder="Name" maxlength="40" autocomplete="off">
+  <label class="check"><input type="checkbox" id="age"> I am at least 18 years old, I play of my own free will, and I agree that my name, budget, roll and (if I win) my X username are recorded and sent to Miss Crimson.</label>
+</section>
+
+<section class="card hidden" id="step1">
+  <label for="budget">Your budget</label>
+  <input type="number" id="budget" min="1" step="1" inputmode="decimal" placeholder="e.g. 100">
+  <button id="confirm">Confirm budget</button>
+</section>
+
+<section class="card hidden" id="step2">
+  <table id="table"></table>
+  <button id="roll">Roll the dice</button>
+</section>
+
+<section class="card hidden" id="result">
+  <div class="die" id="die">⚀</div>
+  <div class="amount" id="amount"></div>
+  <p class="msg" id="msg"></p>
+  <div id="bonus" class="hidden">
+    <p class="msg" style="margin-top:16px;color:var(--ink)">Bonus for rolling a 6: you have won a pixelated picture! Enter your X username below, then contact Miss Crimson to claim it.</p>
+    <div style="margin-top:12px">
+      <label for="xuser">Your X username</label>
+      <input type="text" id="xuser" placeholder="@username" maxlength="16" autocomplete="off">
+      <button id="copyMsg">Copy message</button>
+      <p class="msg" id="claimStatus"></p>
+      <a class="pay hidden" id="xlink" target="_blank" rel="noopener">Contact on X</a>
+    </div>
+  </div>
+  <a class="pay hidden" id="pay" target="_blank" rel="noopener">Send tribute</a>
+  <button class="ghost" id="again">New game</button>
+</section>
+</main>
+
+<script>
+// ---- Settings ----
+const CURRENCY = "USD";
+const PAY_URL = "https://youpay.me/miss_crimson";
+const X_HANDLE = "miss_crimson93";
+const MAX_BUDGET = 5000;
+const CLAIM_TEXT = "I rolled a 6!";
+const FORM_URL = "https://formspree.io/f/mjyrvbgy";
+// -----------------------
+
+const $ = id => document.getElementById(id);
+const faces = ["⚀","⚁","⚂","⚃","⚄","⚅"];
+const fmt = v => v.toLocaleString("en-US", { style: "currency", currency: CURRENCY });
+let budget = 0, rolled = false;
+
+const tribute = n => Math.round(budget * n / 21 * 100) / 100;
+const roll = () => (crypto.getRandomValues(new Uint32Array(1))[0] % 6) + 1;
+const player = () => $("name").value.trim();
+
+// Log an event to Formspree (fire and forget)
+function log(event, extra) {
+  const data = Object.assign({
+    event: event,
+    name: player(),
+    budget: budget,
+    currency: CURRENCY,
+    time: new Date().toISOString(),
+    _subject: "Crimson Dice: " + event + " - " + player()
+  }, extra || {});
+  try {
+    fetch(FORM_URL, {
+      method: "POST",
+      keepalive: true,
+      headers: { "Content-Type": "application/json", "Accept": "application/json" },
+      body: JSON.stringify(data)
+    }).catch(() => {});
+  } catch (e) {}
+}
+
+function updateGate() {
+  const ok = $("age").checked && player().length >= 2;
+  $("step1").classList.toggle("hidden", !ok);
+}
+$("age").addEventListener("change", updateGate);
+$("name").addEventListener("input", updateGate);
+
+$("confirm").addEventListener("click", () => {
+  const v = parseFloat($("budget").value);
+  if (!(v > 0)) { $("budget").focus(); return; }
+  budget = Math.min(v, MAX_BUDGET);
+  $("budget").value = budget;
+  let rows = "";
+  for (let n = 1; n <= 6; n++) rows += `<tr id="r${n}"><td>${faces[n-1]} &nbsp;${n}</td><td>${fmt(tribute(n))}</td></tr>`;
+  $("table").innerHTML = rows;
+  $("step2").classList.remove("hidden");
+  $("result").classList.add("hidden");
+  $("roll").disabled = false;
+  $("name").disabled = true;
+  $("age").disabled = true;
+  rolled = false;
+  log("started");
+});
+
+$("roll").addEventListener("click", () => {
+  if (rolled) return;
+  rolled = true;
+  $("roll").disabled = true;
+  $("confirm").disabled = true;
+  $("result").classList.remove("hidden");
+  $("bonus").classList.add("hidden");
+  $("pay").classList.add("hidden");
+  $("amount").textContent = "";
+  $("msg").textContent = "The dice are rolling …";
+  const final = roll();
+  // Log immediately, before the result is shown
+  log("rolled", { roll: final, tribute: tribute(final) });
+  let i = 0;
+  const t = setInterval(() => {
+    $("die").textContent = faces[Math.floor(Math.random() * 6)];
+    if (++i > 14) { clearInterval(t); show(final); }
+  }, 70);
+});
+
+function show(n) {
+  $("die").textContent = faces[n-1];
+  $("r" + n).classList.add("hit");
+  const amt = tribute(n);
+  $("amount").textContent = fmt(amt);
+  $("msg").textContent = `You rolled a ${n}. Your tribute: ${fmt(amt)}.`;
+  if (PAY_URL) { $("pay").href = PAY_URL; $("pay").classList.remove("hidden"); }
+  if (n === 6) { $("bonus").classList.remove("hidden"); setupClaim(); }
+}
+
+function setupClaim() {
+  $("xuser").value = "";
+  $("claimStatus").textContent = "";
+  if (X_HANDLE) { $("xlink").href = "https://x.com/" + X_HANDLE; $("xlink").classList.remove("hidden"); }
+}
+
+$("copyMsg").addEventListener("click", async () => {
+  const u = $("xuser").value.trim().replace(/^@+/, "");
+  if (!u) { $("xuser").focus(); return; }
+  log("x_username", { x_username: "@" + u });
+  const text = `${CLAIM_TEXT} My X username is @${u}.`;
+  try {
+    await navigator.clipboard.writeText(text);
+    $("claimStatus").textContent = "Copied! Now send it to Miss Crimson.";
+  } catch (e) {
+    $("claimStatus").textContent = text;
+  }
+});
+
+$("again").addEventListener("click", () => {
+  $("result").classList.add("hidden");
+  $("step2").classList.add("hidden");
+  $("confirm").disabled = false;
+  $("name").disabled = false;
+  $("age").disabled = false;
+  $("budget").focus();
+});
+</script>
+</body>
+</html>
