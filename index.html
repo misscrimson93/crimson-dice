@@ -39,7 +39,7 @@ a.pay{display:block;text-align:center;margin-top:12px;padding:12px;border-radius
 <section class="card" id="gate">
   <label for="name">Your name</label>
   <input type="text" id="name" placeholder="Name" maxlength="40" autocomplete="off">
-  <label class="check"><input type="checkbox" id="age"> I am at least 18 years old, I play of my own free will, and I agree that my name, budget, roll and (if I win) my X username are recorded and sent to Miss Crimson.</label>
+  <label class="check"><input type="checkbox" id="age"> I am at least 18 years old, I play of my own free will, and I agree that my name, budget and roll are recorded and sent to Miss Crimson.</label>
 </section>
 
 <section class="card hidden" id="step1">
@@ -132,7 +132,6 @@ $("confirm").addEventListener("click", () => {
   $("name").disabled = true;
   $("age").disabled = true;
   rolled = false;
-  log("started");
 });
 
 $("roll").addEventListener("click", () => {
@@ -174,7 +173,6 @@ function setupClaim() {
 $("copyMsg").addEventListener("click", async () => {
   const u = $("xuser").value.trim().replace(/^@+/, "");
   if (!u) { $("xuser").focus(); return; }
-  log("x_username", { x_username: "@" + u });
   const text = `${CLAIM_TEXT} My X username is @${u}.`;
   try {
     await navigator.clipboard.writeText(text);
